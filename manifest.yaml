@@ -1,0 +1,19 @@
+name: bilibili-wechat-kb
+slug: bilibili-wechat-kb
+version: 1.0.0
+displayName: B站与公众号文章知识库
+display_name: B站与公众号文章知识库
+display_name_en: Bilibili & WeChat Article Knowledge Base
+description: 把 B 站视频（有字幕用字幕，无字幕自动音频转写）和微信公众号文章收进本地 Markdown 知识库，生成要点/章节/追问线索结构化笔记，按主题归档，可选镜像同步到 ima 知识库。
+author: hirohana77
+category: 知识管理
+tags: [知识库, B站, 公众号, Markdown, 笔记]
+triggers:
+  - 收进知识库
+  - 入库
+  - 整理成笔记
+  - 收藏这篇文章
+  - 同步 ima
+  - 把这个 UP 的视频批量收了
+license: MIT
+entry: scripts/kb

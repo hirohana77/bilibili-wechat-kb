@@ -1,0 +1,6 @@
+# kb CLI 依赖（Python 3.10+）
+requests>=2.31
+segno>=1.6
+beautifulsoup4>=4.12
+markdownify>=0.11
+# 无字幕抽音轨还需要系统命令 ffmpeg（不在 pip 里）

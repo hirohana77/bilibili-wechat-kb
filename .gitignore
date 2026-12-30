@@ -1,7 +1,10 @@
+# 运行时数据（笔记 / 凭据 / 账本 / 临时文件）——不进仓库
+vault/
 .secrets/
 _tmp/
-vault/
-kb/_sync/ima_ledger.json
-kb/_sync/ima_ledger.v*.json
+_sync/ima_ledger.json
+_sync/ima_ledger.v*.json
+
 __pycache__/
 *.pyc
+.DS_Store

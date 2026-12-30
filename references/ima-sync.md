@@ -1,6 +1,6 @@
 # ima 同步协议（本地 → ima，单向）
 
-目标库：你的 ima 知识库（`kb_id` 与各主题 folder 映射都在 `kb/_sync/ima_ledger.json`，运行时以 `kb sync-plan` 输出为准）。库内根文件夹 = 主题：
+目标库：你的 ima 知识库（`kb_id` 与各主题 folder 映射都在 `_sync/ima_ledger.json`，运行时以 `kb sync-plan` 输出为准）。库内根文件夹 = 主题：
 
 | 主题 | folder_id |
 |---|---|
@@ -9,6 +9,8 @@
 | 项目 | `folders["项目"]` |
 | _inbox | `folders["_inbox"]` |
 | _trash | `folders["_trash"]` |
+
+首次使用：先 `cp _sync/ima_ledger.example.json _sync/ima_ledger.json`，把 `kb_id` 与 5 个 `folders` 填成你自己 ima 知识库/文件夹的 id；不打算同步 ima 就整节跳过（`sync-plan` 会报缺配置，按 §4 说明跳过即可）。
 
 ima 里只放 `status: done` 的 `note.md`（不传 transcript.txt、不传 draft/partial）。ima 显示名 = `meta.ima_title`，带来源前缀：`[B站] 标题.md` / `[公众号] 标题.md`。
 
@@ -27,7 +29,7 @@ ToolSearch tool_names:
 ## 1. 对账
 
 ```bash
-"$KB/kb" sync-plan
+bash "$KB/scripts/kb" sync-plan
 ```
 
 输出示例（节选）：
@@ -145,12 +147,12 @@ curl -sS -X PUT \
 ### 第 4 步：回填 ledger（必做）
 
 ```bash
-"$KB/kb" sync-record "vault/技术/2026-12-30_示例条目/note.md" "<media_id>"
+bash "$KB/scripts/kb" sync-record "vault/技术/2026-12-30_示例条目/note.md" "<media_id>"
 ```
 
 - 自动计算 `sha256 / bytes / version`、读 `meta.json` 得到 `topic / folder_id / ima_title`、`status: active`。
 - 同一 `media_id` 若登记在新路径下，旧路径记录自动删除（`kb move` 后重登记用）。
-- 再跑 `"$KB/kb" sync-plan`，该条应不再出现在 `plan` 里。
+- 再跑 `bash "$KB/scripts/kb" sync-plan`，该条应不再出现在 `plan` 里。
 
 ## 3. 验证（可选）
 
@@ -181,7 +183,7 @@ DeferExecuteTool {
 
 返回 `move_results[media_id].ret_code == 0` 即成功。
 
-2. `"$KB/kb" sync-record "<新路径 note.md>" <media_id>`：自动删旧路径记录、保留 version。
+2. `bash "$KB/scripts/kb" sync-record "<新路径 note.md>" <media_id>`：自动删旧路径记录、保留 version。
 
 `rekey` 项不需要调 ima，直接第 2 步。
 
@@ -190,12 +192,12 @@ DeferExecuteTool {
 ima 没有删除接口，`_trash` 是库内一个普通文件夹：
 
 1. `move_knowledge`：`dst_folder_id = folders._trash`（`folders._trash`），`ret_code=0`。
-2. `"$KB/kb" sync-remove "vault/旧主题/旧目录/note.md"`（本地目录删了也能按相对路径删）。
+2. `bash "$KB/scripts/kb" sync-remove "vault/旧主题/旧目录/note.md"`（本地目录删了也能按相对路径删）。
 3. 汇报时说明：ima 侧只是移到回收站，彻底删除需用户在 ima 客户端手动操作。
 
 如果本地目录还在、也要删：只删该条目目录（`vault/<主题>/<条目>/`），不要动主题目录。
 
-## 6. ledger 结构（`kb/_sync/ima_ledger.json`，v2）
+## 6. ledger 结构（`_sync/ima_ledger.json`，v2）
 
 ```json
 {
