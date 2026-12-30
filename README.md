@@ -1,3 +1,5 @@
+<p align="center"><img src="icon.png" width="112" height="112" alt="bilibili-wechat-kb icon"></p>
+
 # B站与公众号文章知识库 · bilibili-wechat-kb
 
 > **WorkBuddy Skill**：把 **B 站视频** 和 **微信公众号文章** 收进本地 **Markdown 知识库**——自动抓字幕 / 音频转写，写成结构化笔记（要点 · 章节 · 追问线索 · 纠错记录），按主题归档，可选镜像同步到 **ima** 知识库。
@@ -129,6 +131,7 @@ bash "$KB/scripts/kb" sync-remove <note.md|relpath>     # 从账本移除
 bilibili-wechat-kb/
 ├── SKILL.md                技能说明（WorkBuddy 读取的流程与规则）
 ├── manifest.yaml           技能元数据（SkillHub / 技能市场）
+├── icon.png                技能图标（512×512）
 ├── references/             笔记模板与协议细节
 │   ├── video-note.md       视频笔记模板：要点 / 章节 / 追问 / ASR 纠错
 │   ├── wechat-note.md      公众号笔记模板

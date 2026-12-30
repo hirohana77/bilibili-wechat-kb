@@ -17,3 +17,5 @@ triggers:
   - 把这个 UP 的视频批量收了
 license: MIT
 entry: scripts/kb
+
+icon: icon.png
