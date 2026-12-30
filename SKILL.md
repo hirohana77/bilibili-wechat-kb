@@ -25,7 +25,9 @@ agent_created: true
 # 个人知识库 kb
 
 本地 `vault/` 是**权威副本**，ima 知识库只是**镜像**（单向 本地 → ima，可不用）。
-`scripts/kb` CLI 负责确定性动作（抓取、转写落盘、对账、搬迁）；**笔记内容由你读原文后自己写**。全程不接任何外部 LLM API，凭据不读不打印。
+`scripts/kb` CLI 负责确定性动作（抓取、转写落盘、对账、搬迁）；**笔记内容由子代理读原文后撰写**。全程不接任何外部 LLM API，凭据不读不打印。
+
+**执行方式：内容处理一律交给子代理。** 主 agent 只做路由、预检、派发、ima 同步、发结果卡；**不读** transcript / 文章正文 / note.md，只收子代理回的一小段 JSON。几万字的上下文关在子代理里，收完即销毁，下一条资料进来不会继承上一条的上下文。子代理提示词模板在 `references/subagent.md`。
 
 ## 0. 路径与前置
 
@@ -39,7 +41,7 @@ bash "$KB/scripts/kb" sync-plan  # 可选：看 ima 账本差量
 - 不确定绝对路径时，从本文件（SKILL.md）所在目录推；目录不存在就报错问用户，不要自己另建一套。
 - 若 `scripts/kb` 提示缺 Python 依赖：`python -m pip install -r "$KB/scripts/requirements.txt"`；无字幕抽音轨还需要系统里有 `ffmpeg`。
 - 凭据 `$KB/.secrets/bili.json`：不读内容、不打印、不进笔记、不进 ima。
-- 本 skill 的参考资料在 `$KB/references/`：`video-note.md`、`wechat-note.md`、`ima-sync.md`、`batch.md`。动笔写笔记前读对应模板。
+- 本 skill 的参考资料在 `$KB/references/`：`video-note.md`、`wechat-note.md`、`ima-sync.md`、`subagent.md`（子代理模板）。主 agent 派发子代理时整段复制模板；笔记模板由子代理读。
 - 临时文件放 `$KB/_tmp/`；代码在 `$KB/scripts/`，**不要改代码来绕问题**，报错按本文规则处理。
 
 ## 1. 路由
@@ -56,37 +58,34 @@ bash "$KB/scripts/kb" sync-plan  # 可选：看 ima 账本差量
 
 主题只有三个：`技术`（原理/工程/工具用法）、`ai思考`（AI 观点、判断、方法论、行业观察）、`项目`（用户自己项目的参考/复盘/设计）。拿不准落 `_inbox`，读完内容再 `kb move` 归档。**来源不进目录**，只体现在 ima 文件名前缀 `[B站] ` / `[公众号] `（`meta.ima_title`，脚本已写）。
 
-## 2. 收一篇 B 站视频
+## 2. 收一篇 B 站视频（主 agent 只调度）
 
-1. **抓取 + 字幕**：`bash "$KB/scripts/kb" fetch "<用户给的原始串>" [--topic <主题>]`。整段分享文案可原样传（脚本会抠 URL、展开 b23.tv、识别 `?p=N`）。主题明确就带 `--topic`，否则不传（落 `_inbox`，读完再 `kb move`）。
-2. **按返回 JSON 的 `status` 分支**（不要跳步）：
-   - `ok`：字幕已落盘，`transcript` 是 `transcript.txt` 路径。→ 步骤 4。
-   - `no_subtitle`：**不要问用户**，直接 `bash "$KB/scripts/kb" fetch <bvid> --audio` 重跑（带上原来的 `--topic`）→ 得到 `need_asr`。
-   - `need_asr`：`audio` 是 mp3 路径，`est_asr_points` 是估算积分（实测 ≈0.116 分/秒，≈7 分/分钟）。调内置转写：
-     - `ToolSearch` tool_names `["AudioTranscribe"]` → `DeferExecuteTool` `{toolName:"AudioTranscribe", params:{filePath:"<audio 绝对路径>"}}`。
-     - 返回文本原样（LF）存到 `$KB/_tmp/asr_<bvid>.txt`，再 `bash "$KB/scripts/kb" set-transcript <bvid> "$KB/_tmp/asr_<bvid>.txt" --source asr`。
-     - 转写正文去空白后 **< 30 字**（纯音乐/无人声）：不调 `set-transcript`，把该条目 `meta.json` 的 `status` 改成 `"partial"`，删掉 `audio*.mp3`，**不写 note.md、不同步 ima**，在回复里说明跳过。已有零星词的，也不要交空条目。
-   - `need_login`：走「登录」。`risk`：风控，等 5 分钟重试（最多 2 次），仍失败则如实报错。`error kind=fetch`：把 message 告诉用户。
-   - `cached`：已入库有 transcript，直接读 `transcript` → 步骤 4（可重写 note）。
-3. **登录**（仅 `need_login` 或 `whoami` 为 `not_logged_in`）：后台运行 `bash "$KB/scripts/kb" login --timeout 300`；它每 180s 刷新并把二维码写到 `$KB/_tmp/bili_qr.png`（stderr 会打 `QR_IMAGE=<路径>`）。用 `present_files` 把这张 png 给用户，请用户用 B 站手机 App 扫码并在手机上确认；等后台任务退出，输出 `{"status":"ok",...}` 即成功。不要把登录输出里的 cookie 贴出来。
-4. **写 note.md**：按 `references/video-note.md` 的模板与规则，读 `transcript.txt` 后写 `<条目目录>/note.md`（frontmatter 取自 `meta.json`；`status: done`）。transcript 超过约 12000 字就按 `[mm:ss]` 分段读、逐段记要点再合并。**必须用 `write_bytes(...encode("utf-8"))` 或等价方式写 LF**，Windows 下别用会写出 `\r\n` 的文本写（会让字节数与 ima 上传不符）。
-5. 若第 1 步落到了 `_inbox`：判定主题后 `bash "$KB/scripts/kb" move <bvid> <主题>`。
-6. **同步 ima**（§4），然后回复结果卡。
+1. **预检登录**：`bash "$KB/scripts/kb" whoami`。返回 `not_logged_in` → 先登录：后台运行 `bash "$KB/scripts/kb" login --timeout 300`，它每 180s 刷新并把二维码写到 `$KB/_tmp/bili_qr.png`（stderr 打 `QR_IMAGE=<路径>`）；用 `present_files` 把这张 png 给用户，请用户用 B 站手机 App 扫码并在手机上确认；等后台任务退出，输出 `{"status":"ok",...}` 即成功。不要把登录输出里的 cookie 贴出来。`whoami` 已经 `ok` 就跳过。
+2. **派发子代理**（`general-purpose`）：把 `references/subagent.md`「视频单条模板」整段复制，替换 `$KB` 绝对路径、用户原始输入（整段手机分享文案原样给，脚本会抠链接）、主题（用户说了才指定；没说就交给子代理读完判断并 `kb move`，拿不准留 `_inbox`）。抓取 → 无字幕自动转写 → 写 note → 归档全在子代理里完成。
+3. **读回报 JSON**（`status` = `done` / `partial` / `failed`）：
+   - `failed` 且 `error` 以 `risk` 开头：等 5 分钟再派一次（最多 1 次）。
+   - `failed` 且 `error` = `need_login`：回第 1 步登录后再派一次。
+   - `failed` 且 `error` 以 `asr_auth` 开头：转写被权限确认拦下。告诉用户在弹窗里点「本次会话始终允许」（或确认），用户确认后再派一次；不重复硬试。
+   - 其他 `failed`：如实告诉用户 `error`，不反复重试。
+   - `partial`：纯音乐/无人声，正常跳过，回复里说明原因。
+4. **同步 ima**（§4，主 agent 独占，子代理不做）。
+5. 用回报字段发**结果卡**（§8）。不读 `note.md` / `transcript.txt`。
 
-## 3. 收一篇公众号文章
+一条消息里贴了多条视频链接：每个链接派一个子代理，并发 ≤ 3；全部回报后统一跑一次 §4，再逐条发卡或合并发一张。
 
-1. `bash "$KB/scripts/kb" wx "<链接或分享文本>" [--topic <主题>] [--slug <自定义短名>]`。返回 JSON：
-   - `ok`：`dir` 是条目目录（`vault/<主题>/<YYYY-MM-DD>_<slug>/`），`id` 形如 `wx_xxxxxxxxxxxx`，`note` 是 note.md 路径；带 `words / images / math_stripped / headings`。
-   - `cached`：已抓过（note 可能还是 draft），读 `note` 继续步骤 2。
-   - `failed reason=deleted|blocked`、`no_title`：告诉用户抓不到（已删除/违规/被验证拦截），**不重试、不换 UA 硬刷**。
-2. **改写 note.md**：frontmatter 填 `tags`（3–5 个）、`summary`（≤60 字，说清「讲了什么 + 对谁有用」）、`status: done`；正文在 `## 原文` 前插入 `## 要点`（3–7 条，动词开头，带关键数字/结论）。**`## 原文` 下的正文原样保留**，不要改写/精简/补写公式。同时把 `meta.json` 的 `status` 改成 `"done"`。模板与细则见 `references/wechat-note.md`。
-3. 已知损失要在回复里明说：公式在微信页里是 MathJax SVG，已替换成 `[式]` 占位（`meta.math_stripped` 处，需要公式就看原文链接）；图片保留 mmbiz 原链（ima 里也能加载）。
-4. 落 `_inbox` 的按内容判定主题后 `bash "$KB/scripts/kb" move <wx_id> <主题>`。
-5. 同步 ima（§4），回复结果卡。
+## 3. 收一篇公众号文章（主 agent 只调度）
+
+1. **派发子代理**（`general-purpose`）：复制 `references/subagent.md`「公众号单条模板」，替换 `$KB`、用户原始串（链接或分享文本）、主题/短名（用户给了才带）。子代理自己 `kb wx` → 改写 note → 归档。
+2. **读回报 JSON**：
+   - `failed` 且 `error` 以 `wx_failed` 开头（`deleted` / `blocked` / `no_title`）：告诉用户抓不到（已删除/违规/被验证拦截），**不重试、不换 UA 硬刷**。
+   - 其他 `failed`：如实转告 `error`。
+   - `done`：继续。
+3. **同步 ima**（§4，主 agent 独占）。
+4. 用回报字段发**结果卡**（§8）。`math_stripped > 0` 或 `images > 0` 时按 §7 说明公式占位/图片外链。不读 note 全文。
 
 ## 4. 同步 ima（单向 本地 → ima）
 
-默认每条 note 写完（`status: done`）就同步；用户明确说「先不同步」才跳过。批量时由主 agent 在全部写完后统一同步，子代理不做这步。没配 ima（`sync-plan` 报缺 `kb_id` / `folders`）时跳过本节，并在回复里说明「未配置 ima」。
+默认每条 note 写完（`status: done`）就同步；用户明确说「先不同步」才跳过。**同步只由主 agent 做**（单条、多条、批量都一样）：子代理不碰 ima，账本只有一个写者；一批子代理全部回报后再统一跑本节。没配 ima（`sync-plan` 报缺 `kb_id` / `folders`）时跳过本节，并在回复里说明「未配置 ima」。
 
 1. 对账：`bash "$KB/scripts/kb" sync-plan` → JSON `{kb_id, kb_name, folders, counts, plan[], orphans[], skipped[]}`。只处理 `plan`：
    - `upload`（新条目）/ `update`（内容变了，同名 REPLACE 重传）：走下面 2 的三步上传。
@@ -103,12 +102,12 @@ bash "$KB/scripts/kb" sync-plan  # 可选：看 ima 账本差量
    - 成功后立刻回填：`bash "$KB/scripts/kb" sync-record "<note.md 路径>" <media_id>`。
 3. 汇报：哪些上传/更新/移动成功、哪些跳过、有没有孤儿。别把预签名 URL 留在最终回复里。
 
-## 5. 批量（子代理，不接外部 API）
+## 5. 批量（子代理切片，不接外部 API）
 
-1. `bash "$KB/scripts/kb" arc <mid> [--limit N]` 拿稿件清单（或用户给的一串链接/BV）。先问清主题、范围、是否同步 ima（用户已说的按用户说的做）。
-2. 主 agent 切片：每片 3–5 条，**并发 ≤ 3 个** `general-purpose` 子代理。子代理提示词模板见 `references/batch.md`，必须写明：`$KB` 绝对路径、参考资料路径、自己负责的 bvid 列表、`no_subtitle → --audio → AudioTranscribe → set-transcript` 规则、note 模板、**不要做 ima 同步**、不要调外部 API、不要打印凭据、只回报结构化结果。
-3. 子代理只做：`fetch` → 分支处理 → 写 `note.md` → 回报每条 `{bvid, 标题, 状态, 主题建议, 一句话结论, 失败原因}`。
-4. 主 agent 汇总：失败的等 5 分钟重试一次（`risk` 必须等）；`ok` 的由主 agent 统一跑 §4 同步。
+1. `bash "$KB/scripts/kb" arc <mid> [--limit N]` 拿稿件清单（或用户给的一串链接/BV）。先问清主题、范围、是否同步 ima（用户已说的按用户说的做）。**若清单为空/报错，如实转告**。
+2. 主 agent 只做切片和派发：每片 3–5 条，**并发 ≤ 3 个** `general-purpose` 子代理，提示词用 `references/subagent.md`「批量切片模板」。详细的抓取/转写/写 note 规则都在该模板里，不要另写一份。
+3. 子代理逐条跑完视频流程并 `kb move` 归档，最后回 JSON 数组（每条 `{id, title, status, topic, one_liner, error}`）。
+4. 主 agent 只汇总：`failed` 的按 §2 规则处理（`risk` 等 5 分钟、`need_login` 登录后重派，最多 1 次；可交新子代理只跑失败条目）；仍落 `_inbox` 的按回报的 `topic` 跑 `kb move`；然后统一跑 §4 同步。
 5. 全量完成后可写 `_profile.md`（UP 画像：topics/series/viewpoints/style/audience/evolution，带证据 bvid）；用户没要就先不做。
 
 ## 6. 删除条目（含测试条目）
@@ -129,6 +128,7 @@ ima 没有删除接口，只能移到 `_trash` 文件夹。用户明确说删之
 - 标题保留原样，不做标题党改写。`summary`：视频 120–250 字，公众号 ≤60 字。
 - 所有写文件用 UTF-8 + LF（`write_bytes`），尤其是 `note.md`——CRLF 会让字节数与 `create_media(file_size)` 不符，上传被截断。
 - B 站风控：请求全局串行（CLI 内置 ≥700ms 间隔）；`-352/-412/-509/-799` 或 HTTP 412 属于 `risk`，等 5 分钟；批量并发 ≤3、单稿最多重试 2 次。
+- **内容处理只走子代理**：主 agent 不读 transcript / note 正文 / 文章原文；子代理不做 ima 同步，也不碰账本；并发 ≤ 3，`risk` 等 5 分钟。
 - 凭据 `.secrets/bili.json` 不进 vault、不进 note、不进 ima、不出现在回复里。
 - ima 的 `REPLACE` 不产生重复，但 `media_id` 会换新——ledger 永远用最新 `create_media` 的 media_id。
 - 公众号公式是 `[式]` 占位，别试图还原；图片是 mmbiz 外链，别下载。
@@ -139,6 +139,6 @@ ima 没有删除接口，只能移到 `_trash` 文件夹。用户明确说删之
 ```
 已收录《标题》｜UP 或 公众号名｜时长或字数｜字幕：人工 zh-Hans / AI 字幕 / ASR 转写（纠错 N 处）
 主题：技术 ｜ 章节 N ｜ ima：已同步 ✓
-一句话结论：……
-（ASR 附纠错要点；公众号附公式/图片损失说明；partial 说明跳过原因）
+一句话结论：……（取自回报的 one_liner）
+（ASR 附 corrections；公众号附公式/图片损失说明；partial 说明跳过原因）
 ```
