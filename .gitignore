@@ -1,0 +1,7 @@
+.secrets/
+_tmp/
+vault/
+kb/_sync/ima_ledger.json
+kb/_sync/ima_ledger.v*.json
+__pycache__/
+*.pyc

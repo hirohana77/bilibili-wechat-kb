@@ -1,0 +1,13 @@
+{
+  "version": 2,
+  "kb_id": "ima_kb_xxxxxxxx",
+  "kb_name": "我的知识库",
+  "folders": {
+    "ai思考": "folder_replace_me",
+    "技术": "folder_replace_me",
+    "项目": "folder_replace_me",
+    "_inbox": "folder_replace_me",
+    "_trash": "folder_replace_me"
+  },
+  "items": {}
+}
